@@ -1,0 +1,10 @@
+cat >> .gitignore << 'EOF'
+/build/
+/results/
+.DS_Store
+__pycache__/
+*.pyc
+*.o
+.vscode/
+*.db3
+EOF
