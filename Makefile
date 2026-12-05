@@ -31,3 +31,9 @@ REPETICOES ?= 30
 .PHONY: benchmark
 benchmark: all
 	python3 tests/medir_tempos.py --repeticoes $(REPETICOES)
+
+build/projeto_threads: src/main_threads.c src/leitura.c src/obstaculos.c src/caminho.c include/point_cloud.h
+	mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread src/main_threads.c src/leitura.c src/obstaculos.c src/caminho.c $(LDLIBS) -o $@
+run_threads: build/projeto_threads
+	./build/projeto_threads
