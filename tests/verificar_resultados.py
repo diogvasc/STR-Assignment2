@@ -34,7 +34,7 @@ for i, (n, restantes, classes, narea, ang, dist) in enumerate(ESPERADO, 1):
     assert abs(yf - d * math.sin(math.radians(a))) < 2e-6
     print(f"Cloud {i}: clusters, contagens, classes, subconjunto de solo e caminho OK")
 
-# Task 4: verifica consistencia da medicao
+# Task 4: check timing measurement consistency
 import csv
 with open('results/tempos.csv', newline='') as f:
     tempos = list(csv.DictReader(f))

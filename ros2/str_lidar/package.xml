@@ -3,7 +3,7 @@
 <package format="3">
   <name>str_lidar</name>
   <version>0.1.0</version>
-  <description>STR TP2 Parte III (Task 6): pipeline de 3 threads POSIX sobre /velodyne_points, publica a area transitavel em output_results.</description>
+  <description>STR TP2 Part III (Task 6): 3-thread POSIX pipeline over /velodyne_points; publishes the drivable area on output_results.</description>
   <maintainer email="str@todo.todo">STR grupo</maintainer>
   <license>MIT</license>
 

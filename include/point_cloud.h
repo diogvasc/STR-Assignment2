@@ -26,7 +26,7 @@ typedef struct {
     int valido;
 } t_caminho;
 
-// Codigo 1
+// Module 1: reading + statistics (Task 1)
 t_point_cloud *ler_ficheiro(const char *filename);
 
 void calcular_estatisticas(const t_point_cloud *cloud);
@@ -38,13 +38,13 @@ typedef struct {
     int ativo;
 } t_caixa;
 
-// Codigo 2
+// Module 2: pre-processing + classification (Task 2)
 void preprocessar_com_caixas(t_point_cloud *cloud, const t_caixa caixas[2]);
 void preprocessar(t_point_cloud *cloud);
 
 t_classe *classificar_pontos(const t_point_cloud *cloud);
 
-// Codigo 3
+// Module 3: drivable area + path selection (Task 3)
 t_point_cloud *extrair_area_transitavel(const t_point_cloud *cloud, const t_classe *classes);
 t_caminho escolher_caminho(
     const t_point_cloud *cloud,

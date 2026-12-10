@@ -1,10 +1,10 @@
-/* STR - TP2 - Parte II (Task 5)
- * Tres threads ligadas em fila (pipeline), uma por funcao da Parte I:
+/* STR - TP2 - Part II (Task 5)
+ * Three threads chained as a pipeline, one per Part I module:
  *   Thread 1: ler_ficheiro + calcular_estatisticas
  *   Thread 2: preprocessar + classificar_pontos
  *   Thread 3: extrair_area_transitavel + escolher_caminho
- * Sincronizacao: semaforos POSIX (problema produtor-consumidor).
- * Ativacao da thread 1: 10 Hz (100 ms), com relogio absoluto.
+ * Synchronisation: POSIX semaphores (producer-consumer problem).
+ * Thread 1 activation: 10 Hz (100 ms), absolute clock.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <pthread.h>
@@ -14,7 +14,7 @@
 #include <time.h>
 #include "point_cloud.h"
 
-#define N_FRAMES    30      /* quantas nuvens processar no total */
+#define N_FRAMES    30      /* total number of clouds to process */
 #define PERIODO_MS  100L    /* 10 Hz */
 #define DEADLINE_MS 95.0
 
@@ -24,18 +24,18 @@ static const char *ficheiros[] = {
     "data/point_cloud3.txt"
 };
 
-/* O que uma thread entrega a seguinte. cloud == NULL significa "acabou". */
+/* What one thread hands to the next. cloud == NULL means "finished". */
 typedef struct {
     t_point_cloud *cloud;
-    t_classe *classes;   /* so usado entre a thread 2 e a 3 */
+    t_classe *classes;   /* only used between threads 2 and 3 */
     int frame;
-    double t0;           /* instante em que a thread 1 comecou este frame */
+    double t0;           /* time when thread 1 started this frame */
 } t_slot;
 
-/* Duas "caixas" partilhadas: 1->2 e 2->3 */
+/* Two shared "mailboxes": 1->2 and 2->3 */
 static t_slot slot12, slot23;
 
-/* cheio = ha dados para ler; vazio = a caixa esta livre para escrever */
+/* cheio (full) = data ready to read; vazio (empty) = slot free to write */
 static sem_t cheio12, vazio12, cheio23, vazio23;
 
 static double agora_ms(void)
@@ -63,7 +63,7 @@ static void *thread1(void *arg)
     double anterior = -1.0;
 
     for (int f = 0; f < N_FRAMES; ++f) {
-        /* espera ate ao proximo multiplo de 100 ms (nao acumula atrasos) */
+        /* sleep until the next 100 ms boundary (no drift accumulation) */
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &proximo, NULL);
         double t0 = agora_ms();
         if (anterior >= 0.0)
@@ -80,14 +80,14 @@ static void *thread1(void *arg)
         printf("[T1] frame %d: leitura+estatisticas = %.3f ms\n", f, agora_ms() - t0);
         fflush(stdout);
 
-        sem_wait(&vazio12);                 /* espera a caixa estar livre */
+        sem_wait(&vazio12);                 /* wait for the slot to be free */
         slot12 = (t_slot){cloud, NULL, f, t0};
-        sem_post(&cheio12);                 /* avisa a thread 2 */
+        sem_post(&cheio12);                 /* notify thread 2 */
 
         somar_ms(&proximo, PERIODO_MS);
     }
 
-    /* mensagem final: avisa que nao ha mais frames */
+    /* final message: no more frames */
     sem_wait(&vazio12);
     slot12 = (t_slot){NULL, NULL, -1, 0.0};
     sem_post(&cheio12);
@@ -99,11 +99,11 @@ static void *thread2(void *arg)
 {
     (void)arg;
     for (;;) {
-        sem_wait(&cheio12);                 /* espera dados da thread 1 */
-        t_slot s = slot12;                  /* leva a nuvem (agora e nossa) */
-        sem_post(&vazio12);                 /* a caixa 1->2 ja esta livre */
+        sem_wait(&cheio12);                 /* wait for data from thread 1 */
+        t_slot s = slot12;                  /* take the cloud (we own it now) */
+        sem_post(&vazio12);                 /* slot 1->2 is free again */
 
-        if (!s.cloud) {                     /* fim: passa o aviso e sai */
+        if (!s.cloud) {                     /* end: forward the message and exit */
             sem_wait(&vazio23);
             slot23 = (t_slot){NULL, NULL, -1, 0.0};
             sem_post(&cheio23);
@@ -150,7 +150,7 @@ static void *thread3(void *arg)
         if (!area) {
             fprintf(stderr, "[T3] frame %d: erro a extrair a area, frame descartado\n", s.frame);
         } else {
-            double latencia = fim - s.t0;   /* do inicio da T1 ate ao fim da T3 */
+            double latencia = fim - s.t0;   /* from T1 start to T3 end */
             ++total;
             if (latencia < DEADLINE_MS) ++dentro;
             printf("[T3] frame %d: area=%d pontos, caminho valido=%d, T3=%.3f ms, "

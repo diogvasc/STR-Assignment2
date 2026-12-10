@@ -26,7 +26,7 @@ verify: run test
 clean:
 	rm -rf build results
 
-# Task 4: ensaio repetido; falha se alguma amostra atingir 95 ms
+# Task 4: repeated benchmark; fails if any sample reaches 95 ms
 REPETICOES ?= 30
 .PHONY: benchmark
 benchmark: all

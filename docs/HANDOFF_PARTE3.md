@@ -47,7 +47,7 @@ sudo apt install -y build-essential python3-colcon-common-extensions python3-num
 6. **Check**: `/output_results` shows only road points in RViz; `ros2 topic hz /output_results` ≈ 10 Hz; drop count ~0; deadline summary.
 7. **Record for offline viz** (assignment requirement): `ros2 bag record /output_results /velodyne_points -o results_parte3`. Jazzy default storage is **mcap** → add `*.mcap` to `.gitignore` if not committing it, or `-s sqlite3`.
 8. **Collect for report**: RViz screenshots (input + output overlay), timing logs (T1 inter-activation, T1/T2/T3, total vs 95 ms, worst, drops).
-9. Update README (Part II/III run instructions), commit to `main`, push.
+9. Update README only if commands changed during testing (it already documents Parts I–III), commit to `main`, push.
 
 ## Known risks / open points
 
@@ -64,8 +64,8 @@ Verified on Windows (MinGW gcc 6.3): Part I `.c` files compile clean with `-Wall
 No correctness bugs found. Logic checked: `remover()` swap-with-last loop, outlier grid bounds (x∈[0,30), |y|≤10 → indices in range), `classificar_pontos` interpolation (esquerda/direita always set when `primeira != -1`), `extrair_area_transitavel` with 0 points (arrays NULL, `libertar_memoria` safe), Part II sentinel/shutdown and frame ownership.
 
 Findings to act on:
-1. **README stale**: says "O presente pacote é a Parte I" and points Tasks 5/6 to future parts. Rewrite as final project (Parts I–III, `make run_threads`, ROS 2 build/run). → step 9.
-2. **`docs/validacao.md` missing**: README links it but it's not in git. Ask the teammate who wrote Part I to commit it (it likely holds the cluster/threshold justification).
+1. **README**: rewritten in English as the final project (Parts I–III) — done. All code comments translated to English; identifiers and program output stay in Portuguese.
+2. **`docs/validacao.md` missing**: old README linked it (link removed) but it's not in git. Ask the teammate who wrote Part I to commit it (it likely holds the cluster/threshold justification).
 3. **Task 2(b) justification for the report**: the two self-reflection boxes in `preprocessar()` are at **x < 0** (−0.86…−0.15), although the PDF says "car forepart". Code tests the boxes before the x<0 filter so the counts are reported. The report must explain why the clusters sit at x<0 in the sensor frame (probably in the missing `validacao.md`). Same check applies to the bag frame (step 5).
 4. Part II nits (left as is; mention or fix if time): `main_threads.c` ignores `sem_init`/`pthread_create` return values; `sem_wait` not retried on EINTR (harmless, no signal handlers there; Part III node does retry). `run_threads` added to `.PHONY` (done).
 5. Part I nit: `classificar_pontos()` returns NULL for both "empty cloud" and OOM; `main.c` exits on either. Fine for the given data; Part III node treats it as "drop frame".

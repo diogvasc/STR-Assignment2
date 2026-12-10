@@ -30,7 +30,7 @@ for i in range(1, 4):
     ax[0, 1].set_xlabel("X (m)")
     ax[0, 1].set_ylabel("Z (m)")
 
-    # Pontos proximos do carro
+    # Points close to the car
     ax[1, 0].scatter(x, y, c=z, s=3, cmap="turbo")
     ax[1, 0].set_xlim(0, 5)
     ax[1, 0].set_ylim(-3, 3)

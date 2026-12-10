@@ -1,4 +1,4 @@
-"""Visualiza as reflexoes do veiculo e os outliers removidos."""
+"""Plots the vehicle self-reflections and the removed outliers."""
 from collections import Counter
 import numpy as np
 import matplotlib.pyplot as plt

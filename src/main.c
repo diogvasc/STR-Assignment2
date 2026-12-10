@@ -56,7 +56,7 @@ int main(void)
     for (int i = 0; i < 3; ++i) {
         printf("\n====================================\nFicheiro: %s\n====================================\n", ficheiros[i]);
         fflush(stdout);
-        // Task 4: tempo decorrido de cada modulo
+        // Task 4: elapsed time of each module
         double inicio = agora_ms();
         t_point_cloud *cloud = ler_ficheiro(ficheiros[i]);
         if (!cloud) { fclose(tempos); return EXIT_FAILURE; }

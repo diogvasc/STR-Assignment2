@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.8)
-# C e necessario: os modulos da Parte I (.c) sao compilados diretamente.
+# C is required: the Part I modules (.c) are compiled directly.
 project(str_lidar C CXX)
 
 set(CMAKE_C_STANDARD 11)
@@ -11,7 +11,7 @@ find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(Threads REQUIRED)
 
-# Raiz do repositorio: reutiliza src/ e include/ da Parte I sem copiar.
+# Repository root: reuse Part I src/ and include/ without copying.
 set(REPO ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 
 add_executable(lidar_node

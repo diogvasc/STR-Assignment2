@@ -16,7 +16,7 @@ t_point_cloud *ler_ficheiro(const char *filename)
         return NULL;
     }
 
-    while (fscanf(file, "%lf %lf %lf", &x, &y, &z) == 3) { //Cada vez que conseguimos ler três valores, incrementamos o contador de pontos
+    while (fscanf(file, "%lf %lf %lf", &x, &y, &z) == 3) { // first pass: count points (each successful read of 3 values = 1 point)
         n++;
     }
 

@@ -1,12 +1,12 @@
-/* STR - TP2 - Parte III (Task 6)
- * Mesmo pipeline da Parte II (src/main_threads.c), agora alimentado por ROS 2:
- *   Thread 1 (callback da subscricao /velodyne_points):
- *       converte sensor_msgs/PointCloud2 -> t_point_cloud + calcular_estatisticas
+/* STR - TP2 - Part III (Task 6)
+ * Same pipeline as Part II (src/main_threads.c), now fed by ROS 2:
+ *   Thread 1 (/velodyne_points subscription callback):
+ *       converts sensor_msgs/PointCloud2 -> t_point_cloud + calcular_estatisticas
  *   Thread 2 (pthread): preprocessar + classificar_pontos
  *   Thread 3 (pthread): extrair_area_transitavel + escolher_caminho,
- *       publica a area transitavel como PointCloud2 no topico "output_results"
- * Sincronizacao: semaforos POSIX (produtor-consumidor), como na Parte II.
- * Ativacao: a thread 1 corre a cada nuvem recebida (~10 Hz no bag).
+ *       publishes the drivable area as PointCloud2 on topic "output_results"
+ * Synchronisation: POSIX semaphores (producer-consumer), as in Part II.
+ * Activation: thread 1 runs for every received cloud (~10 Hz in the bag).
  */
 #include <cerrno>
 #include <cmath>
@@ -27,17 +27,17 @@
 
 using sensor_msgs::msg::PointCloud2;
 
-/* O que uma thread entrega a seguinte. cloud == nullptr significa "acabou". */
+/* What one thread hands to the next. cloud == nullptr means "finished". */
 struct t_slot {
     t_point_cloud *cloud = nullptr;
-    t_classe *classes = nullptr;   /* so usado entre a thread 2 e a 3 */
+    t_classe *classes = nullptr;   /* only used between threads 2 and 3 */
     long frame = -1;
-    double t0 = 0.0;               /* instante em que a thread 1 comecou este frame */
-    std_msgs::msg::Header header;  /* frame_id + stamp da nuvem de entrada */
+    double t0 = 0.0;               /* time when thread 1 started this frame */
+    std_msgs::msg::Header header;  /* frame_id + stamp of the input cloud */
 };
 
 static t_slot slot12, slot23;
-/* cheio = ha dados para ler; vazio = a caixa esta livre para escrever */
+/* cheio (full) = data ready to read; vazio (empty) = slot free to write */
 static sem_t cheio12, vazio12, cheio23, vazio23;
 static rclcpp::Publisher<PointCloud2>::SharedPtr publicador;
 
@@ -48,21 +48,21 @@ static double agora_ms(void)
     return 1000.0 * (double)t.tv_sec + (double)t.tv_nsec / 1e6;
 }
 
-/* O SIGINT do ROS pode interromper sem_wait (EINTR): repetir. */
+/* ROS SIGINT handling may interrupt sem_wait (EINTR): retry. */
 static void esperar(sem_t *s)
 {
     while (sem_wait(s) == -1 && errno == EINTR) {}
 }
 
-/* PointCloud2 -> t_point_cloud (mesma alocacao que ler_ficheiro, para que
- * libertar_memoria funcione igual). Le os campos x,y,z pelo iterador: a nuvem
- * Velodyne tem tambem intensity/ring, por isso nao e xyz contiguo.
- * Ignora pontos nao finitos. Devolve nullptr se vazia/erro. */
+/* PointCloud2 -> t_point_cloud (same allocation as ler_ficheiro, so
+ * libertar_memoria works unchanged). Reads x,y,z through field iterators: the
+ * Velodyne cloud also carries intensity/ring, so it is not packed xyz.
+ * Skips non-finite points. Returns nullptr if empty/error. */
 static t_point_cloud *converter(const PointCloud2 &msg)
 {
     size_t n = (size_t)msg.width * msg.height;
     if (n == 0) return nullptr;
-    /* lanca std::runtime_error se faltar algum campo: criar antes de alocar */
+    /* throws std::runtime_error if a field is missing: create before allocating */
     sensor_msgs::PointCloud2ConstIterator<float> ix(msg, "x"), iy(msg, "y"), iz(msg, "z");
 
     t_point_cloud *c = (t_point_cloud *)malloc(sizeof *c);
@@ -84,7 +84,7 @@ static t_point_cloud *converter(const PointCloud2 &msg)
     return c;
 }
 
-/* t_point_cloud -> PointCloud2 (so x,y,z float32), com o header da entrada. */
+/* t_point_cloud -> PointCloud2 (x,y,z float32 only), with the input header. */
 static PointCloud2 para_mensagem(const t_point_cloud *area, const std_msgs::msg::Header &h)
 {
     PointCloud2 out;
@@ -93,7 +93,7 @@ static PointCloud2 para_mensagem(const t_point_cloud *area, const std_msgs::msg:
     mod.setPointCloud2FieldsByString(1, "xyz");
     mod.resize(area->npoints);
     out.is_dense = true;
-    if (area->npoints > 0) {  /* iteradores sobre data vazio sao invalidos */
+    if (area->npoints > 0) {  /* iterators over empty data are invalid */
         sensor_msgs::PointCloud2Iterator<float> ox(out, "x"), oy(out, "y"), oz(out, "z");
         for (int i = 0; i < area->npoints; ++i, ++ox, ++oy, ++oz) {
             *ox = (float)area->x[i]; *oy = (float)area->y[i]; *oz = (float)area->z[i];
@@ -102,7 +102,7 @@ static PointCloud2 para_mensagem(const t_point_cloud *area, const std_msgs::msg:
     return out;
 }
 
-/* ---------------- Thread 1 (callback do executor ROS) ---------------- */
+/* ---------------- Thread 1 (ROS executor callback) ---------------- */
 static long frames_recebidos = 0, frames_descartados = 0;
 
 static void thread1(const PointCloud2::ConstSharedPtr &msg)
@@ -129,8 +129,8 @@ static void thread1(const PointCloud2::ConstSharedPtr &msg)
     printf("[T1] frame %ld: conversao+estatisticas = %.3f ms\n", f, agora_ms() - t0);
     fflush(stdout);
 
-    /* Nao bloquear o executor: se a thread 2 ainda nao levou o frame anterior,
-     * este frame e descartado (contado para o relatorio). */
+    /* Never block the executor: if thread 2 has not taken the previous frame
+     * yet, this frame is dropped (and counted for the report). */
     if (sem_trywait(&vazio12) != 0) {
         ++frames_descartados;
         printf("[T1] frame %ld descartado: pipeline ocupado\n", f);
@@ -149,11 +149,11 @@ static void thread1(const PointCloud2::ConstSharedPtr &msg)
 static void *thread2(void *)
 {
     for (;;) {
-        esperar(&cheio12);                  /* espera dados da thread 1 */
-        t_slot s = slot12;                  /* leva a nuvem (agora e nossa) */
-        sem_post(&vazio12);                 /* a caixa 1->2 ja esta livre */
+        esperar(&cheio12);                  /* wait for data from thread 1 */
+        t_slot s = slot12;                  /* take the cloud (we own it now) */
+        sem_post(&vazio12);                 /* slot 1->2 is free again */
 
-        if (!s.cloud) {                     /* fim: passa o aviso e sai */
+        if (!s.cloud) {                     /* end: forward the message and exit */
             esperar(&vazio23);
             slot23 = t_slot{};
             sem_post(&cheio23);
@@ -162,7 +162,7 @@ static void *thread2(void *)
 
         double ini = agora_ms();
         preprocessar(s.cloud);
-        s.classes = classificar_pontos(s.cloud);  /* NULL se a nuvem ficou vazia */
+        s.classes = classificar_pontos(s.cloud);  /* NULL if the cloud became empty */
         if (!s.classes) {
             fprintf(stderr, "[T2] frame %ld: nuvem vazia apos filtros ou sem memoria, descartado\n", s.frame);
             libertar_memoria(s.cloud);
@@ -201,11 +201,11 @@ static void *thread3(void *)
         } else {
             try {
                 if (rclcpp::ok()) publicador->publish(para_mensagem(area, s.header));
-            } catch (const std::exception &e) {   /* ex.: contexto ja terminado no Ctrl-C */
+            } catch (const std::exception &e) {   /* e.g. context already shut down on Ctrl-C */
                 fprintf(stderr, "[T3] frame %ld: falha a publicar (%s)\n", s.frame, e.what());
             }
             double fim = agora_ms();
-            double latencia = fim - s.t0;   /* do inicio da T1 ate publicar na T3 */
+            double latencia = fim - s.t0;   /* from T1 start to T3 publish */
             ++total;
             if (latencia < DEADLINE_MS) ++dentro;
             if (latencia > pior) pior = latencia;
@@ -233,7 +233,7 @@ int main(int argc, char **argv)
     sem_init(&cheio12, 0, 0);  sem_init(&vazio12, 0, 1);
     sem_init(&cheio23, 0, 0);  sem_init(&vazio23, 0, 1);
 
-    /* Saida fiavel (QoS por omissao): compativel com RViz2 e ros2 bag record. */
+    /* Reliable output (default QoS): works with RViz2 and ros2 bag record. */
     publicador = node->create_publisher<PointCloud2>("output_results", 10);
 
     pthread_t t2, t3;
@@ -243,16 +243,16 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    /* Entrada de sensor: best-effort, compativel com publicadores fiaveis ou nao. */
+    /* Sensor input: best-effort, matches both reliable and best-effort publishers. */
     auto sub = node->create_subscription<PointCloud2>(
         "/velodyne_points", rclcpp::SensorDataQoS(),
         [](const PointCloud2::ConstSharedPtr msg) { thread1(msg); });
 
     printf("str_lidar: a espera de /velodyne_points (Ctrl-C para terminar)\n");
     fflush(stdout);
-    rclcpp::spin(node);   /* thread 1 corre aqui ate ao Ctrl-C */
+    rclcpp::spin(node);   /* thread 1 runs here until Ctrl-C */
 
-    /* Fim: mensagem final para a thread 2/3 terminarem */
+    /* End: final message so threads 2/3 terminate */
     esperar(&vazio12);
     slot12 = t_slot{};
     sem_post(&cheio12);

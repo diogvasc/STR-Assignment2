@@ -192,7 +192,7 @@ t_caminho escolher_caminho(
     return melhor;
 }
 
-// Task 3: nuvem de solo acessivel em faixas longitudinais de 0,20 m.
+// Task 3: cloud of reachable ground points, using 0.20 m longitudinal strips.
 t_point_cloud *extrair_area_transitavel(const t_point_cloud *cloud, const t_classe *classes)
 {
     if (!cloud || !classes) return NULL;
