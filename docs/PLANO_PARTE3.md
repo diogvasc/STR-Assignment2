@@ -38,9 +38,9 @@ rviz2   # Fixed Frame = input frame_id (read from the bag: `ros2 topic echo /vel
 `ros2/str_lidar/` (single `ament_cmake` C++ package, one node):
 
 - `CMakeLists.txt`: `project(str_lidar C CXX)`, C standard 11, `find_package(rclcpp sensor_msgs)` (header `<sensor_msgs/point_cloud2_iterator.hpp>`), compile `../../src/leitura.c ../../src/obstaculos.c ../../src/caminho.c` by relative path (don't copy), `target_include_directories(... ../../include)`, link `m` and `pthread`.
-- Also: `add_executable(node ...)`, `ament_target_dependencies(node rclcpp sensor_msgs)`, `install(TARGETS node DESTINATION lib/${PROJECT_NAME})`, `ament_package()`. Without the install rule `ros2 run str_lidar node` says "No executable found".
+- Also: `add_executable(lidar_node ...)`, `ament_target_dependencies(lidar_node rclcpp sensor_msgs)`, `install(TARGETS lidar_node DESTINATION lib/${PROJECT_NAME})`, `ament_package()`. Without the install rule `ros2 run str_lidar lidar_node` says "No executable found".
 - `package.xml`: deps `rclcpp`, `sensor_msgs`.
-- `src/node.cpp`: port of `main_threads.c`.
+- `src/lidar_node.cpp`: port of `main_threads.c`.
 
 ## Step 4 — node design
 
@@ -55,7 +55,7 @@ rviz2   # Fixed Frame = input frame_id (read from the bag: `ros2 topic echo /vel
 Build/run:
 ```bash
 cd ~/STR-Assignment2/ros2 && colcon build --packages-select str_lidar && source install/setup.bash
-ros2 run str_lidar node
+ros2 run str_lidar lidar_node
 ```
 
 ## Step 5 — frame-mismatch check (do FIRST in node v0)

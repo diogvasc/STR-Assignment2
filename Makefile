@@ -3,7 +3,7 @@ CFLAGS = -Wall -Wextra -std=c11 -O2
 CPPFLAGS = -Iinclude
 LDLIBS = -lm
 SRC = src/main.c src/leitura.c src/obstaculos.c src/caminho.c
-.PHONY: all run plots test verify clean
+.PHONY: all run plots test verify clean run_threads
 all: build/projeto
 build/projeto: $(SRC) include/point_cloud.h
 	mkdir -p build
