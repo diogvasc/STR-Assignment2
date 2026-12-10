@@ -1,4 +1,3 @@
-cat >> .gitignore << 'EOF'
 /build/
 /results/
 .DS_Store
@@ -7,4 +6,6 @@ __pycache__/
 *.o
 .vscode/
 *.db3
-EOF
+ros2/build/
+ros2/install/
+ros2/log/
