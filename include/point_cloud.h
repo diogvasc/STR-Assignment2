@@ -13,42 +13,42 @@ typedef struct {
 } t_point_cloud;
 
 typedef enum {
-    CHAO = 0,
-    OBSTACULO = 1,
-    DESCONHECIDO = 2
-} t_classe;
+    GROUND = 0,
+    OBSTACLE = 1,
+    UNKNOWN = 2
+} t_class;
 
 typedef struct {
-    double angulo;
-    double distancia;
+    double angle;
+    double distance;
     double x_final;
     double y_final;
-    int valido;
-} t_caminho;
+    int valid;
+} t_path;
 
 // Module 1: reading + statistics (Task 1)
-t_point_cloud *ler_ficheiro(const char *filename);
+t_point_cloud *read_file(const char *filename);
 
-void calcular_estatisticas(const t_point_cloud *cloud);
+void compute_statistics(const t_point_cloud *cloud);
 
-void libertar_memoria(t_point_cloud *cloud);
+void free_cloud(t_point_cloud *cloud);
 
 typedef struct {
     double xmin, xmax, ymin, ymax, zmin, zmax;
-    int ativo;
-} t_caixa;
+    int active;
+} t_box;
 
 // Module 2: pre-processing + classification (Task 2)
-void preprocessar_com_caixas(t_point_cloud *cloud, const t_caixa caixas[2]);
-void preprocessar(t_point_cloud *cloud);
+void preprocess_with_boxes(t_point_cloud *cloud, const t_box boxes[2]);
+void preprocess(t_point_cloud *cloud);
 
-t_classe *classificar_pontos(const t_point_cloud *cloud);
+t_class *classify_points(const t_point_cloud *cloud);
 
 // Module 3: drivable area + path selection (Task 3)
-t_point_cloud *extrair_area_transitavel(const t_point_cloud *cloud, const t_classe *classes);
-t_caminho escolher_caminho(
+t_point_cloud *extract_drivable_area(const t_point_cloud *cloud, const t_class *classes);
+t_path choose_path(
     const t_point_cloud *cloud,
-    const t_classe *classes
+    const t_class *classes
 );
 
 #ifdef __cplusplus

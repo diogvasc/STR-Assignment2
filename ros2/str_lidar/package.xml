@@ -4,7 +4,7 @@
   <name>str_lidar</name>
   <version>0.1.0</version>
   <description>STR TP2 Part III (Task 6): 3-thread POSIX pipeline over /velodyne_points; publishes the drivable area on output_results.</description>
-  <maintainer email="str@todo.todo">STR grupo</maintainer>
+  <maintainer email="str@todo.todo">STR group</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

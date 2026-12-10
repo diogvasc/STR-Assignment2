@@ -16,9 +16,9 @@ set(REPO ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 
 add_executable(lidar_node
   src/lidar_node.cpp
-  ${REPO}/src/leitura.c
-  ${REPO}/src/obstaculos.c
-  ${REPO}/src/caminho.c)
+  ${REPO}/src/reader.c
+  ${REPO}/src/obstacles.c
+  ${REPO}/src/path.c)
 target_include_directories(lidar_node PRIVATE ${REPO}/include)
 ament_target_dependencies(lidar_node rclcpp sensor_msgs)
 target_link_libraries(lidar_node Threads::Threads m)

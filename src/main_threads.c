@@ -1,8 +1,8 @@
 /* STR - TP2 - Part II (Task 5)
  * Three threads chained as a pipeline, one per Part I module:
- *   Thread 1: ler_ficheiro + calcular_estatisticas
- *   Thread 2: preprocessar + classificar_pontos
- *   Thread 3: extrair_area_transitavel + escolher_caminho
+ *   Thread 1: read_file + compute_statistics
+ *   Thread 2: preprocess + classify_points
+ *   Thread 3: extract_drivable_area + choose_path
  * Synchronisation: POSIX semaphores (producer-consumer problem).
  * Thread 1 activation: 10 Hz (100 ms), absolute clock.
  */
@@ -15,10 +15,10 @@
 #include "point_cloud.h"
 
 #define N_FRAMES    30      /* total number of clouds to process */
-#define PERIODO_MS  100L    /* 10 Hz */
+#define PERIOD_MS  100L    /* 10 Hz */
 #define DEADLINE_MS 95.0
 
-static const char *ficheiros[] = {
+static const char *files[] = {
     "data/point_cloud1.txt",
     "data/point_cloud2.txt",
     "data/point_cloud3.txt"
@@ -27,7 +27,7 @@ static const char *ficheiros[] = {
 /* What one thread hands to the next. cloud == NULL means "finished". */
 typedef struct {
     t_point_cloud *cloud;
-    t_classe *classes;   /* only used between threads 2 and 3 */
+    t_class *classes;   /* only used between threads 2 and 3 */
     int frame;
     double t0;           /* time when thread 1 started this frame */
 } t_slot;
@@ -35,17 +35,17 @@ typedef struct {
 /* Two shared "mailboxes": 1->2 and 2->3 */
 static t_slot slot12, slot23;
 
-/* cheio (full) = data ready to read; vazio (empty) = slot free to write */
-static sem_t cheio12, vazio12, cheio23, vazio23;
+/* full = data ready to read; empty = slot free to write */
+static sem_t full12, empty12, full23, empty23;
 
-static double agora_ms(void)
+static double now_ms(void)
 {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return 1000.0 * (double)t.tv_sec + (double)t.tv_nsec / 1e6;
 }
 
-static void somar_ms(struct timespec *t, long ms)
+static void add_ms(struct timespec *t, long ms)
 {
     t->tv_nsec += ms * 1000000L;
     while (t->tv_nsec >= 1000000000L) {
@@ -58,39 +58,39 @@ static void somar_ms(struct timespec *t, long ms)
 static void *thread1(void *arg)
 {
     (void)arg;
-    struct timespec proximo;
-    clock_gettime(CLOCK_MONOTONIC, &proximo);
-    double anterior = -1.0;
+    struct timespec next_time;
+    clock_gettime(CLOCK_MONOTONIC, &next_time);
+    double previous = -1.0;
 
     for (int f = 0; f < N_FRAMES; ++f) {
         /* sleep until the next 100 ms boundary (no drift accumulation) */
-        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &proximo, NULL);
-        double t0 = agora_ms();
-        if (anterior >= 0.0)
-            printf("[T1] frame %d: tempo desde a corrida anterior = %.3f ms\n",
-                   f, t0 - anterior);
-        anterior = t0;
+        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next_time, NULL);
+        double t0 = now_ms();
+        if (previous >= 0.0)
+            printf("[T1] frame %d: time since previous run = %.3f ms\n",
+                   f, t0 - previous);
+        previous = t0;
 
-        t_point_cloud *cloud = ler_ficheiro(ficheiros[f % 3]);
+        t_point_cloud *cloud = read_file(files[f % 3]);
         if (!cloud) {
-            fprintf(stderr, "[T1] erro a ler %s\n", ficheiros[f % 3]);
+            fprintf(stderr, "[T1] error reading %s\n", files[f % 3]);
             break;
         }
-        calcular_estatisticas(cloud);
-        printf("[T1] frame %d: leitura+estatisticas = %.3f ms\n", f, agora_ms() - t0);
+        compute_statistics(cloud);
+        printf("[T1] frame %d: read+statistics = %.3f ms\n", f, now_ms() - t0);
         fflush(stdout);
 
-        sem_wait(&vazio12);                 /* wait for the slot to be free */
+        sem_wait(&empty12);                 /* wait for the slot to be free */
         slot12 = (t_slot){cloud, NULL, f, t0};
-        sem_post(&cheio12);                 /* notify thread 2 */
+        sem_post(&full12);                 /* notify thread 2 */
 
-        somar_ms(&proximo, PERIODO_MS);
+        add_ms(&next_time, PERIOD_MS);
     }
 
     /* final message: no more frames */
-    sem_wait(&vazio12);
+    sem_wait(&empty12);
     slot12 = (t_slot){NULL, NULL, -1, 0.0};
-    sem_post(&cheio12);
+    sem_post(&full12);
     return NULL;
 }
 
@@ -99,32 +99,32 @@ static void *thread2(void *arg)
 {
     (void)arg;
     for (;;) {
-        sem_wait(&cheio12);                 /* wait for data from thread 1 */
+        sem_wait(&full12);                 /* wait for data from thread 1 */
         t_slot s = slot12;                  /* take the cloud (we own it now) */
-        sem_post(&vazio12);                 /* slot 1->2 is free again */
+        sem_post(&empty12);                 /* slot 1->2 is free again */
 
         if (!s.cloud) {                     /* end: forward the message and exit */
-            sem_wait(&vazio23);
+            sem_wait(&empty23);
             slot23 = (t_slot){NULL, NULL, -1, 0.0};
-            sem_post(&cheio23);
+            sem_post(&full23);
             break;
         }
 
-        double ini = agora_ms();
-        preprocessar(s.cloud);
-        t_classe *classes = classificar_pontos(s.cloud);
+        double start = now_ms();
+        preprocess(s.cloud);
+        t_class *classes = classify_points(s.cloud);
         if (!classes) {
-            fprintf(stderr, "[T2] frame %d: erro a classificar, frame descartado\n", s.frame);
-            libertar_memoria(s.cloud);
+            fprintf(stderr, "[T2] frame %d: classification error, frame dropped\n", s.frame);
+            free_cloud(s.cloud);
             continue;
         }
-        printf("[T2] frame %d: pre-processamento+classificacao = %.3f ms\n",
-               s.frame, agora_ms() - ini);
+        printf("[T2] frame %d: preprocessing+classification = %.3f ms\n",
+               s.frame, now_ms() - start);
         fflush(stdout);
 
-        sem_wait(&vazio23);
+        sem_wait(&empty23);
         slot23 = (t_slot){s.cloud, classes, s.frame, s.t0};
-        sem_post(&cheio23);
+        sem_post(&full23);
     }
     return NULL;
 }
@@ -133,45 +133,45 @@ static void *thread2(void *arg)
 static void *thread3(void *arg)
 {
     (void)arg;
-    int total = 0, dentro = 0;
+    int total = 0, on_time = 0;
 
     for (;;) {
-        sem_wait(&cheio23);
+        sem_wait(&full23);
         t_slot s = slot23;
-        sem_post(&vazio23);
+        sem_post(&empty23);
 
         if (!s.cloud) break;
 
-        double ini = agora_ms();
-        t_point_cloud *area = extrair_area_transitavel(s.cloud, s.classes);
-        t_caminho caminho = escolher_caminho(s.cloud, s.classes);
-        double fim = agora_ms();
+        double start = now_ms();
+        t_point_cloud *area = extract_drivable_area(s.cloud, s.classes);
+        t_path path = choose_path(s.cloud, s.classes);
+        double end = now_ms();
 
         if (!area) {
-            fprintf(stderr, "[T3] frame %d: erro a extrair a area, frame descartado\n", s.frame);
+            fprintf(stderr, "[T3] frame %d: error extracting area, frame dropped\n", s.frame);
         } else {
-            double latencia = fim - s.t0;   /* from T1 start to T3 end */
+            double latency = end - s.t0;   /* from T1 start to T3 end */
             ++total;
-            if (latencia < DEADLINE_MS) ++dentro;
-            printf("[T3] frame %d: area=%d pontos, caminho valido=%d, T3=%.3f ms, "
-                   "total do frame=%.3f ms (%s)\n",
-                   s.frame, area->npoints, caminho.valido, fim - ini, latencia,
-                   latencia < DEADLINE_MS ? "OK" : "FALHOU");
+            if (latency < DEADLINE_MS) ++on_time;
+            printf("[T3] frame %d: area=%d points, valid path=%d, T3=%.3f ms, "
+                   "frame total=%.3f ms (%s)\n",
+                   s.frame, area->npoints, path.valid, end - start, latency,
+                   latency < DEADLINE_MS ? "OK" : "MISSED");
             fflush(stdout);
-            libertar_memoria(area);
+            free_cloud(area);
         }
         free(s.classes);
-        libertar_memoria(s.cloud);
+        free_cloud(s.cloud);
     }
-    printf("\n[T3] %d/%d frames dentro de %.0f ms.\n", dentro, total, DEADLINE_MS);
+    printf("\n[T3] %d/%d frames within %.0f ms.\n", on_time, total, DEADLINE_MS);
     return NULL;
 }
 
 /* ---------------- main ---------------- */
 int main(void)
 {
-    sem_init(&cheio12, 0, 0);  sem_init(&vazio12, 0, 1);
-    sem_init(&cheio23, 0, 0);  sem_init(&vazio23, 0, 1);
+    sem_init(&full12, 0, 0);  sem_init(&empty12, 0, 1);
+    sem_init(&full23, 0, 0);  sem_init(&empty23, 0, 1);
 
     pthread_t t1, t2, t3;
     pthread_create(&t1, NULL, thread1, NULL);
@@ -182,7 +182,7 @@ int main(void)
     pthread_join(t2, NULL);
     pthread_join(t3, NULL);
 
-    sem_destroy(&cheio12);  sem_destroy(&vazio12);
-    sem_destroy(&cheio23);  sem_destroy(&vazio23);
+    sem_destroy(&full12);  sem_destroy(&empty12);
+    sem_destroy(&full23);  sem_destroy(&empty23);
     return EXIT_SUCCESS;
 }

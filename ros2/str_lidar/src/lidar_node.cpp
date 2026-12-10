@@ -1,9 +1,9 @@
 /* STR - TP2 - Part III (Task 6)
  * Same pipeline as Part II (src/main_threads.c), now fed by ROS 2:
  *   Thread 1 (/velodyne_points subscription callback):
- *       converts sensor_msgs/PointCloud2 -> t_point_cloud + calcular_estatisticas
- *   Thread 2 (pthread): preprocessar + classificar_pontos
- *   Thread 3 (pthread): extrair_area_transitavel + escolher_caminho,
+ *       converts sensor_msgs/PointCloud2 -> t_point_cloud + compute_statistics
+ *   Thread 2 (pthread): preprocess + classify_points
+ *   Thread 3 (pthread): extract_drivable_area + choose_path,
  *       publishes the drivable area as PointCloud2 on topic "output_results"
  * Synchronisation: POSIX semaphores (producer-consumer), as in Part II.
  * Activation: thread 1 runs for every received cloud (~10 Hz in the bag).
@@ -30,18 +30,18 @@ using sensor_msgs::msg::PointCloud2;
 /* What one thread hands to the next. cloud == nullptr means "finished". */
 struct t_slot {
     t_point_cloud *cloud = nullptr;
-    t_classe *classes = nullptr;   /* only used between threads 2 and 3 */
+    t_class *classes = nullptr;   /* only used between threads 2 and 3 */
     long frame = -1;
     double t0 = 0.0;               /* time when thread 1 started this frame */
     std_msgs::msg::Header header;  /* frame_id + stamp of the input cloud */
 };
 
 static t_slot slot12, slot23;
-/* cheio (full) = data ready to read; vazio (empty) = slot free to write */
-static sem_t cheio12, vazio12, cheio23, vazio23;
-static rclcpp::Publisher<PointCloud2>::SharedPtr publicador;
+/* full = data ready to read; empty = slot free to write */
+static sem_t full12, empty12, full23, empty23;
+static rclcpp::Publisher<PointCloud2>::SharedPtr publisher;
 
-static double agora_ms(void)
+static double now_ms(void)
 {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -49,13 +49,13 @@ static double agora_ms(void)
 }
 
 /* ROS SIGINT handling may interrupt sem_wait (EINTR): retry. */
-static void esperar(sem_t *s)
+static void wait_sem(sem_t *s)
 {
     while (sem_wait(s) == -1 && errno == EINTR) {}
 }
 
-/* PointCloud2 -> t_point_cloud (same allocation as ler_ficheiro, so
- * libertar_memoria works unchanged). Reads x,y,z through field iterators: the
+/* PointCloud2 -> t_point_cloud (same allocation as read_file, so
+ * free_cloud works unchanged). Reads x,y,z through field iterators: the
  * Velodyne cloud also carries intensity/ring, so it is not packed xyz.
  * Skips non-finite points. Returns nullptr if empty/error. */
 static t_point_cloud *converter(const PointCloud2 &msg)
@@ -71,7 +71,7 @@ static t_point_cloud *converter(const PointCloud2 &msg)
     c->x = (double *)malloc(n * sizeof(double));
     c->y = (double *)malloc(n * sizeof(double));
     c->z = (double *)malloc(n * sizeof(double));
-    if (!c->x || !c->y || !c->z) { libertar_memoria(c); return nullptr; }
+    if (!c->x || !c->y || !c->z) { free_cloud(c); return nullptr; }
 
     int k = 0;
     for (size_t i = 0; i < n; ++i, ++ix, ++iy, ++iz) {
@@ -80,12 +80,12 @@ static t_point_cloud *converter(const PointCloud2 &msg)
         ++k;
     }
     c->npoints = k;
-    if (k == 0) { libertar_memoria(c); return nullptr; }
+    if (k == 0) { free_cloud(c); return nullptr; }
     return c;
 }
 
 /* t_point_cloud -> PointCloud2 (x,y,z float32 only), with the input header. */
-static PointCloud2 para_mensagem(const t_point_cloud *area, const std_msgs::msg::Header &h)
+static PointCloud2 to_message(const t_point_cloud *area, const std_msgs::msg::Header &h)
 {
     PointCloud2 out;
     out.header = h;
@@ -103,38 +103,38 @@ static PointCloud2 para_mensagem(const t_point_cloud *area, const std_msgs::msg:
 }
 
 /* ---------------- Thread 1 (ROS executor callback) ---------------- */
-static long frames_recebidos = 0, frames_descartados = 0;
+static long frames_received = 0, frames_dropped = 0, frames_dropped_t2 = 0;
 
 static void thread1(const PointCloud2::ConstSharedPtr &msg)
 {
-    static double anterior = -1.0;
-    double t0 = agora_ms();
-    long f = frames_recebidos++;
-    if (anterior >= 0.0)
-        printf("[T1] frame %ld: tempo desde a ativacao anterior = %.3f ms\n", f, t0 - anterior);
-    anterior = t0;
+    static double previous = -1.0;
+    double t0 = now_ms();
+    long f = frames_received++;
+    if (previous >= 0.0)
+        printf("[T1] frame %ld: time since previous activation = %.3f ms\n", f, t0 - previous);
+    previous = t0;
 
     t_point_cloud *cloud = nullptr;
     try {
         cloud = converter(*msg);
     } catch (const std::exception &e) {
-        fprintf(stderr, "[T1] frame %ld: mensagem invalida (%s)\n", f, e.what());
+        fprintf(stderr, "[T1] frame %ld: invalid message (%s)\n", f, e.what());
         return;
     }
     if (!cloud) {
-        fprintf(stderr, "[T1] frame %ld: nuvem vazia ou sem memoria, ignorada\n", f);
+        fprintf(stderr, "[T1] frame %ld: empty cloud or out of memory, ignored\n", f);
         return;
     }
-    calcular_estatisticas(cloud);
-    printf("[T1] frame %ld: conversao+estatisticas = %.3f ms\n", f, agora_ms() - t0);
+    compute_statistics(cloud);
+    printf("[T1] frame %ld: conversion+statistics = %.3f ms\n", f, now_ms() - t0);
     fflush(stdout);
 
     /* Never block the executor: if thread 2 has not taken the previous frame
      * yet, this frame is dropped (and counted for the report). */
-    if (sem_trywait(&vazio12) != 0) {
-        ++frames_descartados;
-        printf("[T1] frame %ld descartado: pipeline ocupado\n", f);
-        libertar_memoria(cloud);
+    if (sem_trywait(&empty12) != 0) {
+        ++frames_dropped;
+        printf("[T1] frame %ld dropped: pipeline busy\n", f);
+        free_cloud(cloud);
         return;
     }
     slot12.cloud = cloud;
@@ -142,39 +142,40 @@ static void thread1(const PointCloud2::ConstSharedPtr &msg)
     slot12.frame = f;
     slot12.t0 = t0;
     slot12.header = msg->header;
-    sem_post(&cheio12);
+    sem_post(&full12);
 }
 
 /* ---------------- Thread 2 ---------------- */
 static void *thread2(void *)
 {
     for (;;) {
-        esperar(&cheio12);                  /* wait for data from thread 1 */
+        wait_sem(&full12);                  /* wait for data from thread 1 */
         t_slot s = slot12;                  /* take the cloud (we own it now) */
-        sem_post(&vazio12);                 /* slot 1->2 is free again */
+        sem_post(&empty12);                 /* slot 1->2 is free again */
 
         if (!s.cloud) {                     /* end: forward the message and exit */
-            esperar(&vazio23);
-            slot23 = t_slot{};
-            sem_post(&cheio23);
+            wait_sem(&empty23);
+            slot23 = t_slot();
+            sem_post(&full23);
             break;
         }
 
-        double ini = agora_ms();
-        preprocessar(s.cloud);
-        s.classes = classificar_pontos(s.cloud);  /* NULL if the cloud became empty */
+        double start = now_ms();
+        preprocess(s.cloud);
+        s.classes = classify_points(s.cloud);  /* NULL if the cloud became empty */
         if (!s.classes) {
-            fprintf(stderr, "[T2] frame %ld: nuvem vazia apos filtros ou sem memoria, descartado\n", s.frame);
-            libertar_memoria(s.cloud);
+            fprintf(stderr, "[T2] frame %ld: empty cloud after filters or out of memory, dropped\n", s.frame);
+            ++frames_dropped_t2;
+            free_cloud(s.cloud);
             continue;
         }
-        printf("[T2] frame %ld: pre-processamento+classificacao = %.3f ms\n",
-               s.frame, agora_ms() - ini);
+        printf("[T2] frame %ld: preprocessing+classification = %.3f ms\n",
+               s.frame, now_ms() - start);
         fflush(stdout);
 
-        esperar(&vazio23);
+        wait_sem(&empty23);
         slot23 = s;
-        sem_post(&cheio23);
+        sem_post(&full23);
     }
     return nullptr;
 }
@@ -182,45 +183,48 @@ static void *thread2(void *)
 /* ---------------- Thread 3 ---------------- */
 static void *thread3(void *)
 {
-    int total = 0, dentro = 0;
-    double pior = 0.0;
+    int total = 0, on_time = 0;
+    double worst = 0.0;
 
     for (;;) {
-        esperar(&cheio23);
+        wait_sem(&full23);
         t_slot s = slot23;
-        sem_post(&vazio23);
+        sem_post(&empty23);
 
         if (!s.cloud) break;
 
-        double ini = agora_ms();
-        t_point_cloud *area = extrair_area_transitavel(s.cloud, s.classes);
-        t_caminho caminho = escolher_caminho(s.cloud, s.classes);
+        double start = now_ms();
+        t_point_cloud *area = extract_drivable_area(s.cloud, s.classes);
+        t_path path = choose_path(s.cloud, s.classes);
 
         if (!area) {
-            fprintf(stderr, "[T3] frame %ld: erro a extrair a area, frame descartado\n", s.frame);
+            fprintf(stderr, "[T3] frame %ld: error extracting area, frame dropped\n", s.frame);
         } else {
+            bool published = false;
             try {
-                if (rclcpp::ok()) publicador->publish(para_mensagem(area, s.header));
+                if (rclcpp::ok()) { publisher->publish(to_message(area, s.header)); published = true; }
             } catch (const std::exception &e) {   /* e.g. context already shut down on Ctrl-C */
-                fprintf(stderr, "[T3] frame %ld: falha a publicar (%s)\n", s.frame, e.what());
+                fprintf(stderr, "[T3] frame %ld: publish failed (%s)\n", s.frame, e.what());
             }
-            double fim = agora_ms();
-            double latencia = fim - s.t0;   /* from T1 start to T3 publish */
-            ++total;
-            if (latencia < DEADLINE_MS) ++dentro;
-            if (latencia > pior) pior = latencia;
-            printf("[T3] frame %ld: area=%d pontos, caminho valido=%d (%.0f graus, %.2f m), "
-                   "T3=%.3f ms, total do frame=%.3f ms (%s)\n",
-                   s.frame, area->npoints, caminho.valido, caminho.angulo, caminho.distancia,
-                   fim - ini, latencia, latencia < DEADLINE_MS ? "OK" : "FALHOU");
+            double end = now_ms();
+            double latency = end - s.t0;   /* from T1 start to T3 publish */
+            if (published) {   /* frames finished after Ctrl-C are not published: keep them out of the stats */
+                ++total;
+                if (latency < DEADLINE_MS) ++on_time;
+                if (latency > worst) worst = latency;
+            }
+            printf("[T3] frame %ld: area=%d points, valid path=%d (%.0f degrees, %.2f m), "
+                   "T3=%.3f ms, frame total=%.3f ms (%s)\n",
+                   s.frame, area->npoints, path.valid, path.angle, path.distance,
+                   end - start, latency, latency < DEADLINE_MS ? "OK" : "MISSED");
             fflush(stdout);
-            libertar_memoria(area);
+            free_cloud(area);
         }
         free(s.classes);
-        libertar_memoria(s.cloud);
+        free_cloud(s.cloud);
     }
-    printf("\n[T3] %d/%d frames dentro de %.0f ms (pior: %.3f ms).\n",
-           dentro, total, DEADLINE_MS, pior);
+    printf("\n[T3] %d/%d frames within %.0f ms (worst: %.3f ms).\n",
+           on_time, total, DEADLINE_MS, worst);
     return nullptr;
 }
 
@@ -230,16 +234,16 @@ int main(int argc, char **argv)
     rclcpp::init(argc, argv);
     auto node = std::make_shared<rclcpp::Node>("str_lidar");
 
-    sem_init(&cheio12, 0, 0);  sem_init(&vazio12, 0, 1);
-    sem_init(&cheio23, 0, 0);  sem_init(&vazio23, 0, 1);
+    sem_init(&full12, 0, 0);  sem_init(&empty12, 0, 1);
+    sem_init(&full23, 0, 0);  sem_init(&empty23, 0, 1);
 
     /* Reliable output (default QoS): works with RViz2 and ros2 bag record. */
-    publicador = node->create_publisher<PointCloud2>("output_results", 10);
+    publisher = node->create_publisher<PointCloud2>("output_results", 10);
 
     pthread_t t2, t3;
     if (pthread_create(&t2, nullptr, thread2, nullptr) != 0 ||
         pthread_create(&t3, nullptr, thread3, nullptr) != 0) {
-        fprintf(stderr, "erro a criar threads\n");
+        fprintf(stderr, "error creating threads\n");
         return EXIT_FAILURE;
     }
 
@@ -248,23 +252,24 @@ int main(int argc, char **argv)
         "/velodyne_points", rclcpp::SensorDataQoS(),
         [](const PointCloud2::ConstSharedPtr msg) { thread1(msg); });
 
-    printf("str_lidar: a espera de /velodyne_points (Ctrl-C para terminar)\n");
+    printf("str_lidar: waiting for /velodyne_points (Ctrl-C to quit)\n");
     fflush(stdout);
     rclcpp::spin(node);   /* thread 1 runs here until Ctrl-C */
 
     /* End: final message so threads 2/3 terminate */
-    esperar(&vazio12);
-    slot12 = t_slot{};
-    sem_post(&cheio12);
+    wait_sem(&empty12);
+    slot12 = t_slot();
+    sem_post(&full12);
     pthread_join(t2, nullptr);
     pthread_join(t3, nullptr);
 
-    printf("[T1] %ld frames recebidos, %ld descartados (pipeline ocupado).\n",
-           frames_recebidos, frames_descartados);
+    printf("[T1] %ld frames received, %ld dropped (pipeline busy), "
+           "%ld dropped in T2 (empty cloud).\n",
+           frames_received, frames_dropped, frames_dropped_t2);
 
-    sem_destroy(&cheio12);  sem_destroy(&vazio12);
-    sem_destroy(&cheio23);  sem_destroy(&vazio23);
-    publicador.reset();
+    sem_destroy(&full12);  sem_destroy(&empty12);
+    sem_destroy(&full23);  sem_destroy(&empty23);
+    publisher.reset();
     rclcpp::shutdown();
     return EXIT_SUCCESS;
 }

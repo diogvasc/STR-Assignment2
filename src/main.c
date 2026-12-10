@@ -6,7 +6,7 @@
 
 #define DEADLINE_MS 95.0
 
-static double agora_ms(void)
+static double now_ms(void)
 {
     struct timespec t;
     if (clock_gettime(CLOCK_MONOTONIC, &t) != 0) {
@@ -16,87 +16,87 @@ static double agora_ms(void)
     return 1000.0 * (double)t.tv_sec + (double)t.tv_nsec / 1e6;
 }
 
-static int guardar_resultados(int n, const t_point_cloud *cloud,
-                              const t_classe *classes,
-                              const t_point_cloud *area, t_caminho caminho)
+static int save_results(int n, const t_point_cloud *cloud,
+                              const t_class *classes,
+                              const t_point_cloud *area, t_path path)
 {
-    char nome[100];
-    snprintf(nome, sizeof nome, "results/classificacao%d.txt", n);
-    FILE *f = fopen(nome, "w");
+    char name[100];
+    snprintf(name, sizeof name, "results/classification%d.txt", n);
+    FILE *f = fopen(name, "w");
     if (!f) return -1;
     for (int j = 0; j < cloud->npoints; ++j)
         fprintf(f, "%.6f %.6f %.6f %d\n", cloud->x[j], cloud->y[j], cloud->z[j], classes[j]);
-    int erro = ferror(f);
-    if (fclose(f) != 0 || erro) return -1;
+    int err = ferror(f);
+    if (fclose(f) != 0 || err) return -1;
 
-    snprintf(nome, sizeof nome, "results/area_transitavel%d.txt", n);
-    f = fopen(nome, "w");
+    snprintf(name, sizeof name, "results/drivable_area%d.txt", n);
+    f = fopen(name, "w");
     if (!f) return -1;
     for (int j = 0; j < area->npoints; ++j)
         fprintf(f, "%.6f %.6f %.6f\n", area->x[j], area->y[j], area->z[j]);
-    erro = ferror(f);
-    if (fclose(f) != 0 || erro) return -1;
+    err = ferror(f);
+    if (fclose(f) != 0 || err) return -1;
 
-    snprintf(nome, sizeof nome, "results/caminho%d.txt", n);
-    f = fopen(nome, "w");
+    snprintf(name, sizeof name, "results/path%d.txt", n);
+    f = fopen(name, "w");
     if (!f) return -1;
-    fprintf(f, "%d %.6f %.6f %.6f %.6f\n", caminho.valido, caminho.angulo,
-            caminho.distancia, caminho.x_final, caminho.y_final);
-    erro = ferror(f);
-    return (fclose(f) != 0 || erro) ? -1 : 0;
+    fprintf(f, "%d %.6f %.6f %.6f %.6f\n", path.valid, path.angle,
+            path.distance, path.x_final, path.y_final);
+    err = ferror(f);
+    return (fclose(f) != 0 || err) ? -1 : 0;
 }
 
 int main(void)
 {
-    const char *ficheiros[] = {"data/point_cloud1.txt", "data/point_cloud2.txt", "data/point_cloud3.txt"};
-    FILE *tempos = fopen("results/tempos.csv", "w");
-    if (!tempos) { perror("results/tempos.csv"); return EXIT_FAILURE; }
-    fprintf(tempos, "cloud,t1_ms,t2_ms,t3_ms,total_ms,deadline_ok\n");
-    int falhas = 0;
+    const char *files[] = {"data/point_cloud1.txt", "data/point_cloud2.txt", "data/point_cloud3.txt"};
+    FILE *times = fopen("results/times.csv", "w");
+    if (!times) { perror("results/times.csv"); return EXIT_FAILURE; }
+    fprintf(times, "cloud,t1_ms,t2_ms,t3_ms,total_ms,deadline_ok\n");
+    int failures = 0;
     for (int i = 0; i < 3; ++i) {
-        printf("\n====================================\nFicheiro: %s\n====================================\n", ficheiros[i]);
+        printf("\n====================================\nFile: %s\n====================================\n", files[i]);
         fflush(stdout);
         // Task 4: elapsed time of each module
-        double inicio = agora_ms();
-        t_point_cloud *cloud = ler_ficheiro(ficheiros[i]);
-        if (!cloud) { fclose(tempos); return EXIT_FAILURE; }
-        calcular_estatisticas(cloud);
+        double start = now_ms();
+        t_point_cloud *cloud = read_file(files[i]);
+        if (!cloud) { fclose(times); return EXIT_FAILURE; }
+        compute_statistics(cloud);
         fflush(stdout);
-        double fim1 = agora_ms();
+        double end1 = now_ms();
 
-        preprocessar(cloud);
-        t_classe *classes = classificar_pontos(cloud);
-        if (!classes) { libertar_memoria(cloud); fclose(tempos); return EXIT_FAILURE; }
+        preprocess(cloud);
+        t_class *classes = classify_points(cloud);
+        if (!classes) { free_cloud(cloud); fclose(times); return EXIT_FAILURE; }
         fflush(stdout);
-        double fim2 = agora_ms();
+        double end2 = now_ms();
 
-        t_point_cloud *area = extrair_area_transitavel(cloud, classes);
-        if (!area) { free(classes); libertar_memoria(cloud); fclose(tempos); return EXIT_FAILURE; }
-        printf("Pontos da area transitavel: %d\n", area->npoints);
-        t_caminho caminho = escolher_caminho(cloud, classes);
+        t_point_cloud *area = extract_drivable_area(cloud, classes);
+        if (!area) { free(classes); free_cloud(cloud); fclose(times); return EXIT_FAILURE; }
+        printf("Drivable area points: %d\n", area->npoints);
+        t_path path = choose_path(cloud, classes);
         fflush(stdout);
-        double fim3 = agora_ms();
+        double end3 = now_ms();
 
-        double t1 = fim1 - inicio, t2 = fim2 - fim1, t3 = fim3 - fim2;
-        double total = fim3 - inicio;
+        double t1 = end1 - start, t2 = end2 - end1, t3 = end3 - end2;
+        double total = end3 - start;
         int ok = total < DEADLINE_MS;
-        falhas += !ok;
-        printf("\n--- Task 4: tempos de execucao ---\n");
-        printf("Modulo 1 (leitura + estatisticas): %.6f ms\n", t1);
-        printf("Modulo 2 (filtros + classificacao): %.6f ms\n", t2);
-        printf("Modulo 3 (area + caminho): %.6f ms\n", t3);
-        printf("Total: %.6f ms | Deadline < 95 ms: %s\n", total, ok ? "CUMPRIDA" : "FALHOU");
-        fprintf(tempos, "%d,%.9f,%.9f,%.9f,%.9f,%d\n", i+1, t1, t2, t3, total, ok);
+        failures += !ok;
+        printf("\n--- Task 4: execution times ---\n");
+        printf("Module 1 (read + statistics): %.6f ms\n", t1);
+        printf("Module 2 (filters + classification): %.6f ms\n", t2);
+        printf("Module 3 (area + path): %.6f ms\n", t3);
+        printf("Total: %.6f ms | Deadline < 95 ms: %s\n", total, ok ? "MET" : "MISSED");
+        fprintf(times, "%d,%.9f,%.9f,%.9f,%.9f,%d\n", i+1, t1, t2, t3, total, ok);
 
-        int erro = guardar_resultados(i+1, cloud, classes, area, caminho);
-        libertar_memoria(area);
+        int err = save_results(i+1, cloud, classes, area, path);
+        free_cloud(area);
         free(classes);
-        libertar_memoria(cloud);
-        if (erro) { perror("guardar_resultados"); fclose(tempos); return EXIT_FAILURE; }
+        free_cloud(cloud);
+        if (err) { perror("save_results"); fclose(times); return EXIT_FAILURE; }
     }
-    int erro = ferror(tempos);
-    if (fclose(tempos) != 0 || erro) return EXIT_FAILURE;
-    printf("\nDeadline: %d/3 nuvens dentro de 95 ms nesta execucao.\n", 3-falhas);
+    int err = ferror(times);
+    if (fclose(times) != 0 || err) return EXIT_FAILURE;
+    printf("\nDeadline: %d/3 clouds within 95 ms in this run.\n", 3-failures);
 
     return EXIT_SUCCESS;
 }

@@ -3,40 +3,40 @@ import matplotlib.pyplot as plt
 
 for i in range(1, 4):
 
-    dados = np.loadtxt(f"results/classificacao{i}.txt")
+    data = np.loadtxt(f"results/classification{i}.txt")
 
     fig, ax = plt.subplots(1, 2, figsize=(13, 6))
 
     classes = [
-        (0, "Chao", "green"),
-        (1, "Obstaculos", "red"),
-        (2, "Desconhecido", "gray")
+        (0, "Ground", "green"),
+        (1, "Obstacles", "red"),
+        (2, "Unknown", "gray")
     ]
 
-    for codigo, nome, cor in classes:
+    for code, name, color in classes:
 
-        pontos = dados[dados[:, 3] == codigo]
+        points = data[data[:, 3] == code]
 
         ax[0].scatter(
-            pontos[:, 0],
-            pontos[:, 1],
-            c=cor, s=2, label=nome
+            points[:, 0],
+            points[:, 1],
+            c=color, s=2, label=name
         )
 
         ax[1].scatter(
-            pontos[:, 0],
-            pontos[:, 2],
-            c=cor, s=2, label=nome
+            points[:, 0],
+            points[:, 2],
+            c=color, s=2, label=name
         )
 
-    ax[0].set_title("Vista superior - XY")
+    ax[0].set_title("Top view - XY")
     ax[0].set_xlabel("X (m)")
     ax[0].set_ylabel("Y (m)")
     ax[0].set_xlim(0, 30)
     ax[0].set_ylim(-10, 10)
     ax[0].set_aspect("equal")
 
-    ax[1].set_title("Vista lateral - XZ")
+    ax[1].set_title("Side view - XZ")
     ax[1].set_xlabel("X (m)")
     ax[1].set_ylabel("Z (m)")
     ax[1].set_xlim(0, 30)
@@ -45,12 +45,12 @@ for i in range(1, 4):
         a.legend()
         a.grid(True, alpha=0.3)
 
-    fig.suptitle(f"Classificacao - Cloud {i}")
+    fig.suptitle(f"Classification - Cloud {i}")
 
     plt.tight_layout()
 
     plt.savefig(
-        f"results/resultado_cloud{i}.png",
+        f"results/classification_cloud{i}.png",
         dpi=150
     )
 

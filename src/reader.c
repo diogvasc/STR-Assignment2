@@ -3,7 +3,7 @@
 #include <math.h>
 #include "point_cloud.h"
 
-t_point_cloud *ler_ficheiro(const char *filename)
+t_point_cloud *read_file(const char *filename)
 {
     FILE *file;
     double x, y, z;
@@ -12,7 +12,7 @@ t_point_cloud *ler_ficheiro(const char *filename)
     file = fopen(filename, "r");
 
     if (file == NULL) {
-        printf("Erro ao abrir %s\n", filename);
+        printf("Error opening %s\n", filename);
         return NULL;
     }
 
@@ -21,6 +21,7 @@ t_point_cloud *ler_ficheiro(const char *filename)
     }
 
     if (n == 0) {
+        fprintf(stderr, "No valid points in %s\n", filename);
         fclose(file);
         return NULL;
     }
@@ -40,7 +41,7 @@ t_point_cloud *ler_ficheiro(const char *filename)
 
     if (cloud->x == NULL || cloud->y == NULL ||
         cloud->z == NULL) {
-        libertar_memoria(cloud);
+        free_cloud(cloud);
         fclose(file);
         return NULL;
     }
@@ -52,7 +53,7 @@ t_point_cloud *ler_ficheiro(const char *filename)
                    &cloud->x[i],
                    &cloud->y[i],
                    &cloud->z[i]) != 3) {
-            libertar_memoria(cloud);
+            free_cloud(cloud);
             fclose(file);
             return NULL;
         }
@@ -64,13 +65,13 @@ t_point_cloud *ler_ficheiro(const char *filename)
 }
 
 
-static void estatisticas_eixo(const double *v,
-                              int n, char eixo)
+static void axis_statistics(const double *v,
+                              int n, char axis)
 {
     double min = v[0];
     double max = v[0];
-    double soma = 0.0;
-    double variancia = 0.0;
+    double sum = 0.0;
+    double variance = 0.0;
 
     for (int i = 0; i < n; i++) {
 
@@ -80,41 +81,41 @@ static void estatisticas_eixo(const double *v,
         if (v[i] > max)
             max = v[i];
 
-        soma += v[i];
+        sum += v[i];
     }
 
-    double media = soma / n;
+    double mean = sum / n;
 
     for (int i = 0; i < n; i++) {
-        double diferenca = v[i] - media;
-        variancia += diferenca * diferenca;
+        double diff = v[i] - mean;
+        variance += diff * diff;
     }
 
-    variancia = variancia / n;
+    variance = variance / n;
 
-    double desvio = sqrt(variancia);
+    double std_dev = sqrt(variance);
 
     printf("%c\t%.6f\t%.6f\t%.6f\t%.6f\n",
-           eixo, min, max, media, desvio);
+           axis, min, max, mean, std_dev);
 }
 
 
-void calcular_estatisticas(const t_point_cloud *cloud)
+void compute_statistics(const t_point_cloud *cloud)
 {
     if (cloud == NULL || cloud->npoints == 0)
         return;
 
-    printf("Numero de pontos: %d\n", cloud->npoints);
+    printf("Number of points: %d\n", cloud->npoints);
 
-    printf("Eixo\tMinimo\t\tMaximo\t\tMedia\t\tDesvio-padrao\n");
+    printf("Axis\tMin\t\tMax\t\tMean\t\tStd-dev\n");
 
-    estatisticas_eixo(cloud->x, cloud->npoints, 'X');
-    estatisticas_eixo(cloud->y, cloud->npoints, 'Y');
-    estatisticas_eixo(cloud->z, cloud->npoints, 'Z');
+    axis_statistics(cloud->x, cloud->npoints, 'X');
+    axis_statistics(cloud->y, cloud->npoints, 'Y');
+    axis_statistics(cloud->z, cloud->npoints, 'Z');
 }
 
 
-void libertar_memoria(t_point_cloud *cloud)
+void free_cloud(t_point_cloud *cloud)
 {
     if (cloud == NULL)
         return;
